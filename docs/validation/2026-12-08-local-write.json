@@ -1,0 +1,78 @@
+{
+  "timestamp": "2026-12-08T02:39:13.203801+00:00",
+  "kernel": "6.8.0-100-generic",
+  "sqlite": "3.45.1",
+  "workers_cpu": 4,
+  "edge_sha256": "8b5b382cdbcc92819075850d3bc4d59a77761414e7ce25c195d9d5a967c38f7a",
+  "results": [
+    {
+      "concurrency": 4,
+      "duration_s": 12.05,
+      "attempts": 3567,
+      "expected_401": 3567,
+      "errors": 0,
+      "status_counts": {
+        "401": 3567
+      },
+      "committed_events": 3567,
+      "events_per_s": 296.0,
+      "latency_ms": {
+        "p50": 6.4,
+        "p95": 48.0,
+        "p99": 121.4,
+        "max": 840.3
+      },
+      "map_read_ms": [
+        3.7,
+        17.9,
+        28.3
+      ]
+    },
+    {
+      "concurrency": 16,
+      "duration_s": 12.25,
+      "attempts": 3463,
+      "expected_401": 3463,
+      "errors": 0,
+      "status_counts": {
+        "401": 3463
+      },
+      "committed_events": 3463,
+      "events_per_s": 282.6,
+      "latency_ms": {
+        "p50": 13.9,
+        "p95": 197.6,
+        "p99": 744.5,
+        "max": 2374.4
+      },
+      "map_read_ms": [
+        4.6,
+        54.4,
+        69.3
+      ]
+    },
+    {
+      "concurrency": 32,
+      "duration_s": 12.22,
+      "attempts": 3745,
+      "expected_401": 3745,
+      "errors": 0,
+      "status_counts": {
+        "401": 3745
+      },
+      "committed_events": 3745,
+      "events_per_s": 306.5,
+      "latency_ms": {
+        "p50": 25.5,
+        "p95": 502.2,
+        "p99": 1149.2,
+        "max": 3603.5
+      },
+      "map_read_ms": [
+        12.3,
+        75.7,
+        93.3
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "name": "fujing-attack-map",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "react": "19.1.1",
+    "react-dom": "19.1.1",
+    "d3-geo": "3.1.1",
+    "lucide-react": "0.468.0"
+  },
+  "devDependencies": {
+    "vite": "6.4.1",
+    "typescript": "5.8.3",
+    "@types/react": "19.1.10",
+    "@types/react-dom": "19.1.7",
+    "@types/d3-geo": "3.1.0"
+  }
+}
