@@ -2,6 +2,13 @@
 
 **当前交付为可运行的单站点版本。** 管理口由 Go/Gin 提供，访客口由独立 Go 协议服务提供。已有管理功能、实验调度及在线 SQLite 存储由私有 Unix 套接字上的 Python 服务承接，可选 Go 工作器将新事件幂等投递到 PostgreSQL。能力状态、实测数据和配置见[Go 服务与本机写入验证](docs/Go服务与本机写入验证.md)。
 
+## 设计文档
+
+- [完整设计方案](伏镜-智能体攻击蜜罐设计方案.md)涵盖双模式架构、五大引擎、数据模型和分阶段验收目标。
+- [MVP 开发规格](docs/伏镜-MVP开发规格.md)列出模块职责、运行流程和验收用例，配套提供 [OpenAPI 契约](api/fujing-mvp.openapi.yaml)与[场景 JSON Schema](schemas/ticket-scene-v1.schema.json)。
+- [企业级架构复核与实施基线](docs/伏镜-企业级架构复核与实施基线.md)记录迁移前的实现差距和企业交付门槛。
+- [AgentMirror 研究与集成方案](docs/AgentMirror研究与集成方案.md)说明场景编写、核查和对照实验的设计依据。
+
 ## 一键启动、停止、状态与卸载
 
 Linux 环境准备 Go 1.24+、C 编译器（SQLite 驱动使用 CGO）、Python 3.10+、Node.js 22+、npm 和 uv，首次启动需要下载依赖。在项目根目录执行。

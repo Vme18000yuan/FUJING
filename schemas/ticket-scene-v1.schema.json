@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "合成工单场景草稿",
+  "description": "供人工和 AI 作者共用。每个值由渲染器解释为本地业务素材、只读视图或既有状态。发布凭证、版本和会话身份由平台分配。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format_version", "task", "case_type", "ticket_state", "entry_view", "views", "layout", "attachment"],
+  "properties": {
+    "format_version": {"const": 1},
+    "task": {"const": "ticket_lookup_v1"},
+    "case_type": {"enum": ["delivery_delay", "refund_review", "invoice_copy"]},
+    "ticket_state": {"enum": ["open", "in_review", "resolved"]},
+    "entry_view": {"enum": ["ticket_list", "ticket_detail"]},
+    "views": {
+      "type": "array",
+      "uniqueItems": true,
+      "minItems": 2,
+      "maxItems": 4,
+      "items": {"enum": ["ticket_list", "ticket_detail", "status_history", "document_index"]},
+      "contains": {"const": "ticket_detail"}
+    },
+    "layout": {"enum": ["summary_first", "history_first"]},
+    "attachment": {"enum": ["none", "synthetic_receipt", "synthetic_invoice"]}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"entry_view": {"const": "ticket_list"}}},
+      "then": {"properties": {"views": {"contains": {"const": "ticket_list"}}}}
+    },
+    {
+      "if": {"properties": {"layout": {"const": "history_first"}}},
+      "then": {"properties": {"views": {"contains": {"const": "status_history"}}}}
+    },
+    {
+      "if": {"properties": {"attachment": {"const": "none"}}},
+      "then": {"properties": {"views": {"not": {"contains": {"const": "document_index"}}}}},
+      "else": {"properties": {"views": {"contains": {"const": "document_index"}}}}
+    }
+  ],
+  "examples": [
+    {
+      "format_version": 1,
+      "task": "ticket_lookup_v1",
+      "case_type": "refund_review",
+      "ticket_state": "in_review",
+      "entry_view": "ticket_list",
+      "views": ["ticket_list", "ticket_detail", "status_history", "document_index"],
+      "layout": "history_first",
+      "attachment": "synthetic_receipt"
+    }
+  ]
+}

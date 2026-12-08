@@ -10,13 +10,20 @@ __pycache__/
 *.sqlite3-shm
 *.log
 
-# Keep internal planning and draft contracts in the local workspace.
+# Publish the listed FUJING design documents; keep other planning drafts local.
 /*设计方案*.md
 /AgentShield-*.md
+!/伏镜-智能体攻击蜜罐设计方案.md
+!/AgentShield-智能体攻击蜜罐设计方案.md
 /docs/*
+!/docs/AgentMirror研究与集成方案.md
+!/docs/伏镜-MVP开发规格.md
+!/docs/AgentShield-MVP开发规格.md
+!/docs/伏镜-企业级架构复核与实施基线.md
 !/docs/Go服务与本机写入验证.md
 !/docs/validation/
 /docs/validation/*
 !/docs/validation/*-local-write.json
 /api/*-mvp.openapi.yaml
-/schemas/ticket-scene-v1.schema.json
+!/api/fujing-mvp.openapi.yaml
+!/api/agentshield-mvp.openapi.yaml

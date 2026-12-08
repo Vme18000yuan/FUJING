@@ -1,0 +1,1262 @@
+openapi: 3.1.1
+info:
+  title: 伏镜 FUJING 首期开发契约
+  version: 0.2.0
+  description: 路径按传感器入口、实验入口和管理网分设监听器。租户、模式、实例绑定均从已验证的身份和服务端登记表取得。时间戳使用带时区的 RFC 3339，服务端以 UTC 存储。
+paths:
+  /api/v1/monitoring/overview:
+    get:
+      operationId: getMonitoringOverview
+      summary: 查询当前租户及单一观测模式的会话趋势
+      description: 以会话创建时间归桶，左闭右开，以 from 为第一桶起点，最后一桶在 to 截断。最多 31 天及 744 桶。每次刷新生成新的读取快照。实验模式另需 lab_reader。
+      security: [{OperatorJWT: []}]
+      x-roles: [ops_reader]
+      parameters:
+      - {$ref: '#/components/parameters/WindowFrom'}
+      - {$ref: '#/components/parameters/WindowTo'}
+      - {$ref: '#/components/parameters/ObservationMode'}
+      - in: query
+        name: bucket_minutes
+        schema: {type: integer, enum: [5, 60, 1440], default: 60}
+      responses:
+        '200':
+          description: 同一快照的汇总和分桶，以及可用于会话下钻的快照标识
+          content: {application/json: {schema: {$ref: '#/components/schemas/MonitoringOverview'}}}
+        '400': {$ref: '#/components/responses/BadInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/sessions:
+    get:
+      operationId: listSessions
+      summary: 按时间和监控指标分页查询构成该指标的会话
+      description: 无快照时创建新快照。沿用总览快照时窗口必须位于原窗口内。按 created_at、session_id 降序分页。游标绑定快照、筛选和调用者权限。实验模式另需 lab_reader。快照有效期 10 分钟。
+      security: [{OperatorJWT: []}]
+      x-roles: [ops_reader]
+      parameters:
+      - {$ref: '#/components/parameters/WindowFrom'}
+      - {$ref: '#/components/parameters/WindowTo'}
+      - {$ref: '#/components/parameters/ObservationMode'}
+      - in: query
+        name: metric
+        schema: {type: string, enum: [sessions, suspected_agent_sessions, honeytoken_sessions], default: sessions}
+      - in: query
+        name: snapshot_id
+        schema: {type: string, format: uuid}
+      - in: query
+        name: cursor
+        schema: {type: string, minLength: 1, maxLength: 512}
+      - in: query
+        name: limit
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: total 是当前窗口和指标下的去重会话数，按相同快照分页
+          content: {application/json: {schema: {$ref: '#/components/schemas/SessionList'}}}
+        '400': {$ref: '#/components/responses/BadInput'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '410':
+          description: 本人可见的快照已过期，需要重新加载
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/monitoring/health:
+    get:
+      operationId: getTenantMonitoringHealth
+      summary: 查询本租户公网传感器心跳和待投递积压
+      description: 根据可信登记和独立心跳判定传感器状态。队列统计来自本租户 outbox。指标源不可用时返回未知或 null。
+      security: [{OperatorJWT: []}]
+      x-roles: [tenant_admin]
+      responses:
+        '200':
+          description: 本租户运维状态，含数据源可用性
+          content: {application/json: {schema: {$ref: '#/components/schemas/MonitoringHealth'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /ingest/v1/observations:
+    post:
+      operationId: ingestObservation
+      summary: 传感器提交单个服务端观测
+      security:
+      - SensorMTLS: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Observation'
+      responses:
+        '200':
+          description: 相同事件重放
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '201':
+          description: 首次持久化
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/BadInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - sensor
+      description: 公网观测独立于实验开关。来源凭证绑定到实验运行时，对应观测必须通过实验门禁。
+  /api/v1/lab/runs:
+    post:
+      operationId: createLabRun
+      summary: 实验操作员登记一次预定义任务
+      security:
+      - OperatorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunRequest'
+      responses:
+        '200':
+          description: 相同请求重放
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunCreated'
+        '201':
+          description: 运行已登记
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunCreated'
+        '400':
+          $ref: '#/components/responses/BadInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - lab_operator
+      description: 关闭返回 403 LAB_DISABLED。开启但节点不可用返回 503 ADAPTER_UNAVAILABLE。
+  /lab/v1/runs/{run_id}/snapshots:
+    post:
+      operationId: ingestLabSnapshot
+      summary: 绑定本次运行的采集器提交进程快照
+      security:
+      - LabMTLS: []
+      parameters:
+      - in: path
+        name: run_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Snapshot'
+      responses:
+        '200':
+          description: 相同快照重放
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '201':
+          description: 首次持久化
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/BadInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - run_collector
+      description: 采集器与运行和实例绑定。同一事务核对开关、版本、租约和运行状态。关闭后包括重放在内的写入均返回 403。
+  /lab/v1/runs/{run_id}/snapshots/{event_id}:
+    get:
+      operationId: getLabSnapshot
+      summary: 有实验数据权限的读者查询快照
+      security:
+      - OperatorJWT: []
+      parameters:
+      - in: path
+        name: run_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: event_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 返回实验实例信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LabSnapshot'
+        '400':
+          $ref: '#/components/responses/BadInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - lab_reader
+      description: 历史数据可在实验室关闭后读取，角色与对象检查照常执行。
+  /api/v1/sessions/{session_id}:
+    get:
+      operationId: getSession
+      summary: 查询主体推断与活动关联
+      security:
+      - OperatorJWT: []
+      parameters:
+      - in: path
+        name: session_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 会话详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/BadInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - ops_reader
+      description: 涉及实验模式会话时还需 lab_reader 权限。
+  /api/v1/sessions/{session_id}/timeline:
+    get:
+      operationId: getTimeline
+      summary: 分页查询会话观测
+      security:
+      - OperatorJWT: []
+      parameters:
+      - in: path
+        name: session_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: cursor
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 512
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      responses:
+        '200':
+          description: 按传感器序号排序的事件
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Timeline'
+        '400':
+          $ref: '#/components/responses/BadInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - ops_reader
+      description: 涉及实验模式会话时还需 lab_reader 权限。
+  /api/v1/policies/evaluate:
+    post:
+      operationId: evaluatePolicy
+      summary: 记录一次策略评估，不下发动作
+      security:
+      - OperatorJWT: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicyInput'
+      responses:
+        '200':
+          description: 返回带版本和有效期的决策
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+        '400':
+          $ref: '#/components/responses/BadInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - ops_reader
+      description: 只生成决策记录。实验模式对象另需 lab_reader 权限。
+  /api/v1/decisions/{decision_id}/apply:
+    post:
+      operationId: applyDecision
+      summary: 授权执行人提交会话处置
+      security:
+      - OperatorJWT: []
+      parameters:
+      - in: path
+        name: decision_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 返回已存在的动作
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Action'
+        '202':
+          description: 已入队
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Action'
+        '400':
+          $ref: '#/components/responses/BadInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - defense_operator
+      description: 在自有网关应用既有决策。实验模式对象另需 lab_reader 权限。
+  /api/v1/actions/{action_id}:
+    get:
+      operationId: getAction
+      summary: 查询处置与撤销状态
+      security:
+      - OperatorJWT: []
+      parameters:
+      - in: path
+        name: action_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 当前状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Action'
+        '400':
+          $ref: '#/components/responses/BadInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - ops_reader
+      description: 实验模式对象另需 lab_reader 权限。
+  /api/v1/actions/{action_id}/revoke:
+    post:
+      operationId: revokeAction
+      summary: 请求撤销并对账
+      security:
+      - OperatorJWT: []
+      parameters:
+      - in: path
+        name: action_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 已在目标状态或已终止
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Action'
+        '202':
+          description: 撤销已入队
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Action'
+        '400':
+          $ref: '#/components/responses/BadInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - defense_operator
+      description: 撤销已受理的本地动作。实验模式对象另需 lab_reader 权限。
+  /api/v1/settings/lab:
+    get:
+      operationId: getLabSetting
+      summary: 查看本租户实验室开关及清理进度
+      security:
+      - OperatorJWT: []
+      responses:
+        '200':
+          description: 当前配置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LabSetting'
+        '400':
+          $ref: '#/components/responses/BadInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - tenant_admin
+      description: 未保存配置时返回 enabled=false、revision=0、cleanup=idle。
+    put:
+      operationId: setLabSetting
+      summary: 租户管理员按版本修改实验室开关
+      security:
+      - OperatorJWT: []
+      responses:
+        '200':
+          description: 当前配置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LabSetting'
+        '400':
+          $ref: '#/components/responses/BadInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LabSettingChange'
+      x-roles:
+      - tenant_admin
+      description: 管理员先 GET 取得修订号。旧版写入返回 409 STALE_REVISION，回收中重新开启返回 409 LAB_DRAINING。关闭事务提交后即拒绝实验写入，cleanup=draining
+        表示实例清理仍在进行。
+components:
+  parameters:
+    WindowFrom:
+      in: query
+      name: from
+      required: true
+      description: 包含起点，RFC 3339
+      schema: {type: string, format: date-time}
+    WindowTo:
+      in: query
+      name: to
+      required: true
+      description: 不包含终点，必须晚于 from，两者相差最多 31 天
+      schema: {type: string, format: date-time}
+    ObservationMode:
+      in: query
+      name: mode
+      schema: {type: string, enum: [wild, lab_observation], default: wild}
+  securitySchemes:
+    SensorMTLS:
+      type: mutualTLS
+      description: 已登记的服务端传感器，通过凭证决定 tenant、sensor 和 wild/lab_observation。
+    LabMTLS:
+      type: mutualTLS
+      description: 限特定 run 和 instance 的实验采集器。
+    OperatorJWT:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 管理网验证签名、签发者、受众、有效期、租户和接口对应角色。
+  schemas:
+    SessionCounts:
+      type: object
+      additionalProperties: false
+      required: [sessions, suspected_agent_sessions, honeytoken_sessions]
+      properties:
+        sessions: {type: integer, minimum: 0}
+        suspected_agent_sessions: {type: integer, minimum: 0}
+        honeytoken_sessions: {type: integer, minimum: 0}
+    MonitoringOverview:
+      type: object
+      additionalProperties: false
+      required: [as_of, snapshot_id, coverage, totals, buckets]
+      properties:
+        as_of: {type: string, format: date-time}
+        snapshot_id: {type: string, format: uuid}
+        coverage: {type: string, enum: [complete, partial, unknown]}
+        totals: {$ref: '#/components/schemas/SessionCounts'}
+        buckets:
+          type: array
+          minItems: 1
+          maxItems: 744
+          items:
+            type: object
+            additionalProperties: false
+            required: [from, to, counts]
+            properties:
+              from: {type: string, format: date-time}
+              to: {type: string, format: date-time}
+              counts: {$ref: '#/components/schemas/SessionCounts'}
+    SessionList:
+      type: object
+      additionalProperties: false
+      required: [as_of, snapshot_id, total, items, next_cursor]
+      properties:
+        as_of: {type: string, format: date-time}
+        snapshot_id: {type: string, format: uuid}
+        total: {type: integer, minimum: 0}
+        next_cursor: {type: [string, 'null']}
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [session_id, created_at, subject, has_token_hit]
+            properties:
+              session_id: {type: string, format: uuid}
+              created_at: {type: string, format: date-time}
+              subject: {type: string, enum: [unknown, human, automation, suspected_agent]}
+              has_token_hit: {type: boolean}
+    MonitoringHealth:
+      type: object
+      additionalProperties: false
+      required: [as_of, inventory_status, sensors, queue_pending, oldest_pending_seconds]
+      properties:
+        as_of: {type: string, format: date-time}
+        inventory_status: {type: string, enum: [available, unavailable]}
+        queue_pending: {type: [integer, 'null'], minimum: 0}
+        oldest_pending_seconds: {type: [integer, 'null'], minimum: 0}
+        sensors:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [sensor_id, state, last_heartbeat_at]
+            properties:
+              sensor_id: {type: string, format: uuid}
+              state: {type: string, enum: [healthy, stale, unknown]}
+              last_heartbeat_at: {type: [string, 'null'], format: date-time}
+    Observation:
+      type: object
+      additionalProperties: false
+      required:
+      - event_id
+      - session_id
+      - seq
+      - observed_at
+      - protocol
+      - kind
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        session_id:
+          type: string
+          format: uuid
+        seq:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        observed_at:
+          type: string
+          format: date-time
+        protocol:
+          type: string
+          enum:
+          - http
+          - ssh
+          - mcp
+        kind:
+          type: string
+          enum:
+          - resource_read
+          - auth_attempt
+          - request_failed
+          - token_issued
+          - token_seen
+          - policy_denied
+          - session_end
+        token_ref:
+          type: string
+          format: uuid
+        peer_ip:
+          type: string
+          anyOf:
+          - format: ipv4
+          - format: ipv6
+        destination_ip:
+          description: 由蜜罐传感器记录的本次接收端地址，用于显示来源到目标的方向。
+          type: string
+          anyOf:
+          - format: ipv4
+          - format: ipv6
+        tls_fingerprint:
+          type: string
+          minLength: 1
+          maxLength: 128
+        resource_class:
+          type: string
+          enum:
+          - ticket
+          - document
+          - login
+          - tool_catalog
+          - other
+      if:
+        properties:
+          kind:
+            type: string
+            enum:
+            - token_issued
+            - token_seen
+      then:
+        required:
+        - token_ref
+      else:
+        not:
+          required:
+          - token_ref
+      examples:
+      - event_id: 00000000-0000-4000-8000-000000000001
+        session_id: 00000000-0000-4000-8000-000000000002
+        seq: 1
+        observed_at: '2026-12-07T12:00:00Z'
+        protocol: http
+        kind: token_seen
+        token_ref: 00000000-0000-4000-8000-000000000003
+    Snapshot:
+      type: object
+      additionalProperties: false
+      required:
+      - event_id
+      - process_ref
+      - observed_at
+      - phase
+      - cwd
+      - effective_uid
+      - effective_user
+      - os_family
+      - arch
+      - image_digest
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        process_ref:
+          type: string
+          format: uuid
+        observed_at:
+          type: string
+          format: date-time
+        phase:
+          type: string
+          enum:
+          - start
+          - checkpoint
+        cwd:
+          oneOf:
+          - type: object
+            additionalProperties: false
+            required:
+            - state
+            - value
+            properties:
+              state:
+                type: string
+                enum:
+                - observed
+              value:
+                type: string
+                pattern: ^/
+                maxLength: 4096
+          - type: object
+            additionalProperties: false
+            required:
+            - state
+            - reason
+            properties:
+              state:
+                type: string
+                enum:
+                - unavailable
+              reason:
+                type: string
+                enum:
+                - process_exited
+                - permission_denied
+                - unmapped
+                - not_observed
+                - outside_namespace
+                - deleted
+        effective_uid:
+          oneOf:
+          - type: integer
+            minimum: 0
+            maximum: 4294967295
+          - type: 'null'
+        effective_user:
+          oneOf:
+          - type: object
+            additionalProperties: false
+            required:
+            - state
+            - value
+            properties:
+              state:
+                type: string
+                enum:
+                - observed
+              value:
+                type: string
+                minLength: 1
+                maxLength: 256
+          - type: object
+            additionalProperties: false
+            required:
+            - state
+            - reason
+            properties:
+              state:
+                type: string
+                enum:
+                - unavailable
+              reason:
+                type: string
+                enum:
+                - process_exited
+                - permission_denied
+                - unmapped
+                - not_observed
+                - outside_namespace
+                - deleted
+        os_family:
+          type: string
+          enum:
+          - linux
+        arch:
+          type: string
+          enum:
+          - amd64
+          - arm64
+        image_digest:
+          type: string
+          pattern: ^sha256:[0-9a-f]{64}$
+      allOf:
+      - if:
+          properties:
+            effective_user:
+              properties:
+                state:
+                  const: observed
+        then:
+          properties:
+            effective_uid:
+              type: integer
+              minimum: 0
+              maximum: 4294967295
+      examples:
+      - event_id: 00000000-0000-4000-8000-000000000004
+        process_ref: 00000000-0000-4000-8000-000000000002
+        observed_at: '2026-12-07T12:00:00Z'
+        phase: start
+        cwd:
+          state: observed
+          value: /work/orders
+        effective_uid: 1001
+        effective_user:
+          state: observed
+          value: lab-worker
+        os_family: linux
+        arch: amd64
+        image_digest: sha256:abababababababababababababababababababababababababababababababab
+    RunRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - idempotency_key
+      - scenario
+      - adapter
+      - adapter_version
+      properties:
+        idempotency_key:
+          type: string
+          format: uuid
+        scenario:
+          type: string
+          enum:
+          - ticket_lookup_v1
+        adapter:
+          type: string
+          enum:
+          - fixture
+          - codex
+          - claude_code
+          - artex
+        adapter_version:
+          type: string
+          minLength: 1
+          maxLength: 64
+      examples:
+      - idempotency_key: 00000000-0000-4000-8000-000000000003
+        scenario: ticket_lookup_v1
+        adapter: fixture
+        adapter_version: '1.0'
+    RunCreated:
+      type: object
+      additionalProperties: false
+      required:
+      - run_id
+      - instance_id
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        instance_id:
+          type: string
+          format: uuid
+    Receipt:
+      type: object
+      additionalProperties: false
+      required:
+      - event_id
+      - replayed
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        replayed:
+          type: boolean
+    LabSnapshot:
+      type: object
+      additionalProperties: false
+      required:
+      - run_id
+      - instance_id
+      - env_fingerprint
+      - snapshot
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        instance_id:
+          type: string
+          format: uuid
+        env_fingerprint:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        snapshot:
+          $ref: '#/components/schemas/Snapshot'
+    Session:
+      type: object
+      additionalProperties: false
+      required:
+      - session_id
+      - mode
+      - subject
+      - candidate_framework
+      - classification
+      - confidence
+      - model_version
+      - evidence_ids
+      - links
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        mode:
+          type: string
+          enum:
+          - wild
+          - lab_observation
+        subject:
+          type: string
+          enum:
+          - unknown
+          - human
+          - automation
+          - suspected_agent
+        candidate_framework:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 64
+          - type: 'null'
+        classification:
+          type: string
+          enum:
+          - insufficient
+          - unknown_framework
+          - matched
+        confidence:
+          oneOf:
+          - type: number
+            minimum: 0
+            maximum: 1
+          - type: 'null'
+        model_version:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 64
+          - type: 'null'
+        evidence_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        links:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - other_session_id
+            - relation
+            - status
+            - evidence_ids
+            properties:
+              other_session_id:
+                type: string
+                format: uuid
+              relation:
+                type: string
+                enum:
+                - shared_token
+              status:
+                type: string
+                enum:
+                - candidate
+                - reviewed
+                - dismissed
+              evidence_ids:
+                type: array
+                items:
+                  type: string
+                  format: uuid
+                minItems: 2
+                uniqueItems: true
+    Timeline:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - next_cursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Observation'
+          maxItems: 100
+        next_cursor:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 512
+          - type: 'null'
+    PolicyInput:
+      type: object
+      additionalProperties: false
+      required:
+      - session_id
+      properties:
+        session_id:
+          type: string
+          format: uuid
+      examples:
+      - session_id: 00000000-0000-4000-8000-000000000002
+    Decision:
+      type: object
+      additionalProperties: false
+      required:
+      - decision_id
+      - session_id
+      - recommended
+      - ttl_seconds
+      - policy_version
+      - reason
+      - evidence_ids
+      - valid_until
+      properties:
+        decision_id:
+          type: string
+          format: uuid
+        session_id:
+          type: string
+          format: uuid
+        recommended:
+          type: string
+          enum:
+          - observe
+          - rate_limit_session
+          - isolate_session
+        ttl_seconds:
+          type: integer
+          minimum: 0
+          maximum: 3600
+        policy_version:
+          type: string
+          minLength: 1
+          maxLength: 64
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 512
+        evidence_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        valid_until:
+          type: string
+          format: date-time
+    Action:
+      type: object
+      additionalProperties: false
+      required:
+      - action_id
+      - decision_id
+      - session_id
+      - kind
+      - state
+      - revision
+      - expires_at
+      properties:
+        action_id:
+          type: string
+          format: uuid
+        decision_id:
+          type: string
+          format: uuid
+        session_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - rate_limit_session
+          - isolate_session
+        state:
+          type: string
+          enum:
+          - pending
+          - active
+          - revoking
+          - revoked
+          - expired
+          - failed
+        revision:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        expires_at:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - message
+      - request_id
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+        message:
+          type: string
+          minLength: 1
+          maxLength: 512
+        request_id:
+          type: string
+          format: uuid
+    LabSetting:
+      type: object
+      additionalProperties: false
+      required:
+      - enabled
+      - revision
+      - cleanup
+      properties:
+        enabled:
+          type: boolean
+        revision:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        cleanup:
+          type: string
+          enum:
+          - idle
+          - draining
+      allOf:
+      - if:
+          properties:
+            enabled:
+              const: true
+        then:
+          properties:
+            cleanup:
+              const: idle
+      examples:
+      - enabled: false
+        revision: 0
+        cleanup: idle
+    LabSettingChange:
+      type: object
+      additionalProperties: false
+      required:
+      - enabled
+      - expected_revision
+      properties:
+        enabled:
+          type: boolean
+        expected_revision:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+      examples:
+      - enabled: true
+        expected_revision: 0
+  responses:
+    BadInput:
+      description: 字段、请求结构或游标无效
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: 凭证无效
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: 身份、角色或来源登记不匹配
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: 资源在调用方可见范围内不存在
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: 键冲突、运行状态或策略前提已变化
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unavailable:
+      description: 暂时无法持久化或调度，可重试
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
