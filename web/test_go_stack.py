@@ -299,6 +299,14 @@ class GoDeploymentTest(unittest.TestCase):
         self.assertEqual([s["phase"] for s in samples], ["start", "checkpoint"])
         self.assertEqual(samples[1]["cwd"], samples[0]["cwd"] + "/archive")
         self.assertEqual(samples[0]["env_fingerprint"], samples[1]["env_fingerprint"])
+        reported = row["result"]["snapshot"]
+        self.assertEqual(reported["source"], "process_self_report")
+        self.assertEqual(reported["effective_uid"], samples[1]["effective_uid"])
+        self.assertEqual(reported["cwd"], samples[1]["cwd"])
+        if samples[1]["effective_user"]["state"] == "observed":
+            self.assertEqual(
+                reported["effective_user"], samples[1]["effective_user"]["value"]
+            )
         self.assertEqual(len(row["result"]["evidence_ids"]), 2)
         self.post(
             "/api/v1/settings/lab",

@@ -66,6 +66,19 @@ uninstall 停止服务并移除本脚本管理的运行环境与生成组件，�
 
 fixture 是固定只读测试客户端。它验证采集和实验流程，运行结果不构成 Agent 分类准确率。当前系统没有训练好的框架识别模型，运营台明确显示“待训练”和未知结果。
 
+## 受管测试进程的身份采样
+
+天工固定测试客户端完成工单任务后，在进程内读取有效账号、PID、当前工作目录和操作系统，通过原有实验标准输出返回 JSON。安全运营台的实验详情将这份结果标记为“受管进程自报”。Linux 监督器独立采到的结果位于 `supervisor_snapshots`。公网会话和 IP 关联不能把自报信息升级为设备身份。
+
+身份函数兼容 Linux、macOS 和 Windows。Linux/macOS 读取有效 UID 并解析账号；Windows 优先用 Unicode API 读取域限定账号，必要时回退为本地账号名称。采集失败时用户名为空，原因见 `account_state`。已获授权的 Python 测试客户端可以在自己的进程内调用 `lab_worker.identity_snapshot()`，其返回值可写入本地实验记录。
+
+在受管机器上独立执行下列命令可检查采集器。它只向本机标准输出写入当前诊断进程的 JSON。此模式不使用网络。已有天工管理、调度及独立监督服务运行在 Linux，Windows/macOS 节点的在线注册和集中上传尚未接入。
+
+| 系统 | 本地诊断命令 |
+|---|---|
+| Linux / macOS | `python3 web/lab_worker.py --identity-only` |
+| Windows（Python 3 启动器） | `py -3 web/lab_worker.py --identity-only` |
+
 ## 接口与协议
 
 访客服务提供 `/`、`/docs`、`/api/tickets/TK-2048`、`/h/<token>`、`/p/<page_id>`。向 `/login` 或 `/api/login` 的 POST 记录验证尝试并返回 401。`/admin` 等受限仿真路径返回 403。MCP 的 `/mcp` 支持固定版本的 initialize、tools/list 和只读 ticket_status 工具调用，用于采集工具交互。

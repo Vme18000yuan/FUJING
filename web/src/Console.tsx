@@ -50,11 +50,18 @@ type Detail = {
   actions: Action[];
   truncated: boolean;
 };
+type IdentityReport = {
+  source?: string;
+  pid: number;
+  os: string;
+  effective_user: string | null;
+  account_state?: string;
+};
 type Run = {
   id: string;
   status: string;
   created: number;
-  result: Record<string, unknown> | null;
+  result: (Record<string, unknown> & { snapshot?: IdentityReport }) | null;
 };
 type Status = {
   token: string;
@@ -491,6 +498,20 @@ export function Console() {
                 {dt(r.created)} · {labels[r.status] ?? r.status} ·{" "}
                 {r.id.slice(0, 8)}
               </summary>
+              {r.result?.snapshot?.source === "process_self_report" && (
+                <p>
+                  受管进程自报 ·{" "}
+                  {r.result.snapshot.os === "Darwin"
+                    ? "macOS"
+                    : r.result.snapshot.os}{" "}
+                  · PID {r.result.snapshot.pid}
+                  {" · "}有效账号{" "}
+                  {r.result.snapshot.effective_user ??
+                    (r.result.snapshot.account_state === "unmapped"
+                      ? "UID 未映射"
+                      : "未知")}
+                </p>
+              )}
               <pre>{JSON.stringify(r.result, null, 2)}</pre>
             </details>
           ))}
